@@ -1,0 +1,9 @@
+# Signing material must never be committed (the helper script writes to ~/osu-signing anyway).
+*.p12
+*.key
+*.csr
+*.cer
+*.pem
+*.p8
+*.mobileprovision
+*.b64.txt

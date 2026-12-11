@@ -1,0 +1,227 @@
+# Builds osu! (lazer) for iOS from the official ppy/osu source, signs it with
+# YOUR Apple Developer account and uploads it to YOUR TestFlight.
+#
+# Run it from the Actions tab -> "osu! iOS -> TestFlight" -> Run workflow.
+# Setup (secrets, variables, Apple portal steps) is in README.md.
+
+name: osu! iOS -> TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      osu_ref:
+        description: "ppy/osu tag or branch to build (blank = latest release)"
+        required: false
+        default: ""
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload:
+    # GitHub-hosted macOS runner. If the job sits in "Queued" forever, this label
+    # doesn't exist any more: change it to the newest macos-* label GitHub lists.
+    runs-on: macos-26
+    timeout-minutes: 120
+
+    env:
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+
+    steps:
+      - name: Check configuration
+        env:
+          HAS_P12: ${{ secrets.IOS_DIST_CERT_P12_BASE64 != '' }}
+          HAS_P12_PASS: ${{ secrets.IOS_DIST_CERT_PASSWORD != '' }}
+          HAS_PROFILE: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 != '' }}
+          HAS_KEY_ID: ${{ secrets.ASC_KEY_ID != '' }}
+          HAS_ISSUER: ${{ secrets.ASC_ISSUER_ID != '' }}
+          HAS_P8: ${{ secrets.ASC_KEY_P8_BASE64 != '' }}
+        run: |
+          missing=0
+          [ -n "$BUNDLE_ID" ]           || { echo "::error::Repository variable IOS_BUNDLE_ID is not set"; missing=1; }
+          [ "$HAS_P12" = true ]         || { echo "::error::Secret IOS_DIST_CERT_P12_BASE64 is not set"; missing=1; }
+          [ "$HAS_P12_PASS" = true ]    || { echo "::error::Secret IOS_DIST_CERT_PASSWORD is not set"; missing=1; }
+          [ "$HAS_PROFILE" = true ]     || { echo "::error::Secret IOS_PROVISION_PROFILE_BASE64 is not set"; missing=1; }
+          [ "$HAS_KEY_ID" = true ]      || { echo "::error::Secret ASC_KEY_ID is not set"; missing=1; }
+          [ "$HAS_ISSUER" = true ]      || { echo "::error::Secret ASC_ISSUER_ID is not set"; missing=1; }
+          [ "$HAS_P8" = true ]          || { echo "::error::Secret ASC_KEY_P8_BASE64 is not set"; missing=1; }
+          exit $missing
+
+      - name: Pick the osu! version to build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.osu_ref }}
+        run: |
+          ref="$INPUT_REF"
+          if [ -z "$ref" ]; then
+            ref=$(gh api repos/ppy/osu/releases/latest --jq .tag_name)
+          fi
+          echo "Building ppy/osu @ $ref"
+          echo "OSU_REF=$ref" >> "$GITHUB_ENV"
+
+      - name: Check out ppy/osu
+        uses: actions/checkout@v6
+        with:
+          repository: ppy/osu
+          ref: ${{ env.OSU_REF }}
+          path: osu
+
+      # Use the exact Xcode and iOS workload versions ppy's own CI uses for this
+      # ref, so the toolchain always matches the source being built.
+      - name: Select Xcode and read workload version from ppy's CI
+        working-directory: osu
+        run: |
+          ci=.github/workflows/ci.yml
+          want_xcode=$(grep -oE '/Applications/Xcode_[0-9.]+\.app' "$ci" | head -1 || true)
+          workload=$(grep -oE 'workload install ios --version [0-9.]+' "$ci" | awk '{print $NF}' | head -1 || true)
+
+          if [ -n "$want_xcode" ] && [ -d "$want_xcode" ]; then
+            xcode="$want_xcode"
+          else
+            xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+            echo "::warning::ppy uses ${want_xcode:-an unknown Xcode}, not on this runner. Falling back to $xcode."
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          echo "IOS_WORKLOAD_VERSION=$workload" >> "$GITHUB_ENV"
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: osu/global.json
+
+      - name: Install iOS workload
+        run: |
+          if [ -n "$IOS_WORKLOAD_VERSION" ]; then
+            dotnet workload install ios --version "$IOS_WORKLOAD_VERSION"
+          else
+            dotnet workload install ios
+          fi
+
+      - name: Compute version numbers
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          # Inputs you can use:
+          #   $OSU_REF      the ppy/osu tag being built, e.g. 2026.1117.0-lazer
+          #   $RUN_NUMBER   increases by 1 every time this workflow runs (1, 2, 3, ...)
+          #
+          # Outputs (append to "$GITHUB_ENV" as NAME=value):
+          #   OSU_VERSION      shown in-game (Info.plist "OsuVersion"), free text
+          #   DISPLAY_VERSION  CFBundleShortVersionString, shown in TestFlight
+          #   BUILD_NUMBER     CFBundleVersion
+          #
+          # BUILD_NUMBER starts with "0." on purpose. osu!'s iOS code parses it with
+          # System.Version (needs 2+ parts, so a bare "7" would crash at launch)
+          # and treats Major > 0 as an official deployed build, which would send
+          # crash reports to ppy. "0.<run>" keeps it a personal dev build and still
+          # goes up by one with every upload, as Apple requires.
+          tag_ver="${OSU_REF%%-*}"   # 2026.1117.0-lazer -> 2026.1117.0
+          if [[ "$tag_ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "OSU_VERSION=$OSU_REF" >> "$GITHUB_ENV"
+            echo "DISPLAY_VERSION=$tag_ver" >> "$GITHUB_ENV"
+          else
+            # Built from a branch (e.g. master): no release number to borrow.
+            echo "OSU_VERSION=0.0.$RUN_NUMBER-dev" >> "$GITHUB_ENV"
+            echo "DISPLAY_VERSION=0.0.$RUN_NUMBER" >> "$GITHUB_ENV"
+          fi
+          echo "BUILD_NUMBER=0.$RUN_NUMBER" >> "$GITHUB_ENV"
+
+          for v in OSU_VERSION DISPLAY_VERSION BUILD_NUMBER; do
+            grep -q "^$v=" "$GITHUB_ENV" || { echo "::error::$v was not set"; exit 1; }
+          done
+          grep -E '^(OSU_VERSION|DISPLAY_VERSION|BUILD_NUMBER)=' "$GITHUB_ENV"
+
+      - name: Use your own bundle identifier
+        working-directory: osu
+        run: |
+          # sh.ppy.osulazer belongs to ppy's Apple account; yours must be different.
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" osu.iOS/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" osu.iOS/Info.plist
+
+      - name: Install signing certificate and provisioning profile
+        env:
+          P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+
+          # Throwaway keychain that only lives for this job.
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_pass=$(openssl rand -base64 24)
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$keychain_pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_pass" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_pass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+          echo "Signing identities found:"
+          security find-identity -v -p codesigning "$keychain"
+
+          # Provisioning profile: install where both older and newer Xcode look.
+          profile="$RUNNER_TEMP/profile.mobileprovision"
+          echo "$PROFILE_BASE64" | base64 --decode > "$profile"
+          security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
+          uuid=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/profile.plist")
+          name=$(/usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/profile.plist")
+          app_id=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$RUNNER_TEMP/profile.plist")
+          echo "Profile: $name ($uuid) for $app_id"
+
+          case "$app_id" in
+            *".$BUNDLE_ID") ;;
+            *) echo "::error::Profile is for $app_id but IOS_BUNDLE_ID is $BUNDLE_ID"; exit 1 ;;
+          esac
+
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" \
+                     "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$profile" "$dir/$uuid.mobileprovision"
+          done
+          echo "PROFILE_UUID=$uuid" >> "$GITHUB_ENV"
+
+      - name: Build signed .ipa
+        working-directory: osu
+        run: |
+          dotnet publish osu.iOS/osu.iOS.csproj \
+            -c Release \
+            -r ios-arm64 \
+            -p:Version="$OSU_VERSION" \
+            -p:ApplicationDisplayVersion="$DISPLAY_VERSION" \
+            -p:ApplicationVersion="$BUILD_NUMBER" \
+            -p:CodesignKey="Apple Distribution" \
+            -p:CodesignProvision="$PROFILE_UUID" \
+            -p:BuildIpa=true
+
+          ipa=$(find osu.iOS/bin/Release -name '*.ipa' -print -quit)
+          [ -n "$ipa" ] || { echo "::error::No .ipa was produced"; exit 1; }
+          ls -lh "$ipa"
+          echo "IPA_PATH=$PWD/$ipa" >> "$GITHUB_ENV"
+
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          # altool looks for the key in this folder by its id.
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+          xcrun altool --upload-app --type ios \
+            --file "$IPA_PATH" \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+
+          echo "Uploaded. Apple takes ~5-30 minutes to process it before it shows in TestFlight." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -rf "$HOME/.appstoreconnect/private_keys"

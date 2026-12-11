@@ -1,0 +1,2 @@
+# Keep shell scripts LF so Git Bash can run them even with core.autocrlf=true.
+*.sh text eol=lf
