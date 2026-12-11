@@ -32,7 +32,9 @@ jobs:
     # GitHub-hosted macOS runner. If the job sits in "Queued" forever, this label
     # doesn't exist any more: change it to the newest macos-* label GitHub lists.
     runs-on: macos-26
-    timeout-minutes: 120
+    # The Release build compiles all of osu! to native code ahead of time; on GitHub's
+    # macOS runners that alone can take well over an hour. 360 is GitHub's maximum.
+    timeout-minutes: 300
 
     env:
       BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
