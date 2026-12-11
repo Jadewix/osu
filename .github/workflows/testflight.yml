@@ -26,6 +26,10 @@ on:
         description: "Show osu!'s folder (with its logs) in the iPhone Files app"
         type: boolean
         default: true
+      startup_probe:
+        description: "Add the startup probe (writes startup-probe.txt explaining image-loading errors)"
+        type: boolean
+        default: true
 
 concurrency:
   group: testflight
@@ -74,6 +78,12 @@ jobs:
           fi
           echo "Building ppy/osu @ $ref"
           echo "OSU_REF=$ref" >> "$GITHUB_ENV"
+
+      - name: Check out this repo's patches
+        uses: actions/checkout@v6
+        with:
+          path: workflow-repo
+          sparse-checkout: patches
 
       - name: Check out ppy/osu
         uses: actions/checkout@v6
@@ -185,6 +195,18 @@ jobs:
             /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$plist"
           fi
           echo "LSSupportsOpeningDocumentsInPlace = $(/usr/libexec/PlistBuddy -c "Print :LSSupportsOpeningDocumentsInPlace" "$plist")"
+
+      - name: Add startup probe
+        if: inputs.startup_probe
+        working-directory: osu
+        run: |
+          # See patches/StartupProbe.cs for what it does and why.
+          cp "$GITHUB_WORKSPACE/workflow-repo/patches/StartupProbe.cs" osu.iOS/
+          before='protected override Framework.Game CreateGame() => new OsuGameIOS(this);'
+          after='protected override Framework.Game CreateGame() { StartupProbe.Run(Host); return new OsuGameIOS(this); }'
+          grep -qF "$before" osu.iOS/AppDelegate.cs || { echo "::error::AppDelegate.CreateGame() has changed in this osu! version; untick startup_probe or update the patch."; exit 1; }
+          BEFORE="$before" AFTER="$after" perl -pi -e 's/\Q$ENV{BEFORE}\E/$ENV{AFTER}/' osu.iOS/AppDelegate.cs
+          grep -n "CreateGame" osu.iOS/AppDelegate.cs
 
       - name: Install signing certificate and provisioning profile
         env:

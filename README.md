@@ -136,6 +136,10 @@ TestFlight builds expire after **90 days**. Run the workflow again to get a fres
 - **osu!'s logs:** with **Show osu!'s folder in the Files app** ticked (the default),
   open the iPhone **Files** app → **On My iPhone → osu! → logs**. The newest
   `runtime` log usually ends with the error.
+- **Startup probe:** with **Add the startup probe** ticked (the default), osu! writes
+  `startup-probe.txt` to that same folder before the game starts. It decodes one
+  font image the ways osu! does and records any error, which osu!framework normally
+  hides. The code is in `patches/StartupProbe.cs`. Untick it once osu! works.
 - **Crash reports:** after a crash, tap **Share** when TestFlight asks. The report then
   appears in App Store Connect → your app → **TestFlight → Crashes**.
 - **Debug symbols:** each run saves `osu-iOS-dSYM-<build>` under **Artifacts** on
