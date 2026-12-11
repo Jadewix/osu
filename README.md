@@ -108,8 +108,16 @@ backed up somewhere private: you need the key to make a new `.p12`.
 
 ## Part 3: Build and install (each time you want a new version)
 
-1. Repo → **Actions → "osu! iOS → TestFlight" → Run workflow**. Leave the box
-   blank for the latest osu! release, or type a tag such as `2026.1117.0-lazer`.
+1. Repo → **Actions → "osu! iOS → TestFlight" → Run workflow**. Keep the
+   defaults: osu! `2026.1005.0-lazer` with workload set `10.0.401`.
+
+   > **Why not the latest osu!?** Since `2026.1115.0`, osu! builds with
+   > **Xcode 27**, but GitHub's Macs only go up to Xcode 26.6 so far.
+   > `2026.1005.0-lazer` is the newest release ppy built with Xcode 26.6.
+   > Once Xcode 27 appears in GitHub's
+   > [macos-26 image list](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
+   > (or a `macos-27` image exists, in which case change `runs-on`), clear **both**
+   > boxes to build the latest release.
 2. When it turns green, Apple takes about 5–30 minutes to process the build. You
    get an email when it's done.
 3. First time only: App Store Connect → your app → **TestFlight → Internal
@@ -126,7 +134,9 @@ TestFlight builds expire after **90 days**. Run the workflow again to get a fres
 | Symptom | Fix |
 |---|---|
 | Job stuck in **Queued** | The `runs-on: macos-26` label no longer exists. Change it to the newest `macos-*` label in GitHub's runner docs. |
-| Warning *"ppy uses Xcode_XX… Falling back"* and the build then fails | The runner doesn't have the Xcode version osu! needs yet. Build an older tag, or wait for GitHub to update the image. |
+| *"osu! … is built with Xcode_XX, which this runner doesn't have"* | That osu! release needs a newer Xcode than GitHub offers. Build an older release, or wait for GitHub to update the image. |
+| *"ppy's CI doesn't pin an iOS workload"* | Older osu! releases don't pin one. Put a workload set matching that release's Xcode in the **ios_workload** box (`10.0.401` for Xcode 26.x). |
+| `Workload installation failed … conflicts with manifest` | The workload set doesn't match the .NET SDK band. Leave the workflow's own .NET setup alone; don't add another `setup-dotnet` step. |
 | `MAC verification failed` / `security: SecKeychainItemImport` | The .p12 wasn't made by the helper (OpenSSL 3 without `-legacy`), or the password secret is wrong. |
 | *Profile is for … but IOS_BUNDLE_ID is …* | The profile was made for a different App ID. Make a new profile for your bundle ID. |
 | *No signing identity / provisioning profile doesn't include certificate* | Make the profile again and pick the certificate whose `.p12` you uploaded. |
