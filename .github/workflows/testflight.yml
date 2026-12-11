@@ -86,13 +86,23 @@ jobs:
           xcodebuild -version
           echo "IOS_WORKLOAD_VERSION=$workload" >> "$GITHUB_ENV"
 
+          # The workload version (e.g. 10.0.402) belongs to one SDK feature band,
+          # so install the same SDK line ppy's CI does (e.g. 10.0.x = newest 10.0).
+          dotnet_ver=$(grep -oE 'dotnet-version: *"?[0-9]+\.[0-9]+\.[0-9x]+' "$ci" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9x]+$' || true)
+          echo "DOTNET_VERSION=${dotnet_ver:-10.0.x}" >> "$GITHUB_ENV"
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v5
         with:
-          global-json-file: osu/global.json
+          dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      # Run every dotnet command inside osu/ so its global.json pins the SDK.
+      # Outside it, dotnet picks the newest SDK preinstalled on the runner
+      # (e.g. an 11.0 preview), whose workload manifests clash with 10.0's.
       - name: Install iOS workload
+        working-directory: osu
         run: |
+          echo "Using .NET SDK $(dotnet --version)"
           if [ -n "$IOS_WORKLOAD_VERSION" ]; then
             dotnet workload install ios --version "$IOS_WORKLOAD_VERSION"
           else
