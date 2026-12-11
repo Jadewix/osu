@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Helper for creating Apple signing files on Windows (run it in Git Bash).
 #
-# Everything is written to ~/osu-signing, OUTSIDE this repo, so private keys
-# can never be committed by accident.
+# Everything is written to secrets/ in this repo, which .gitignore excludes
+# as a whole folder, so private keys can never be committed by accident.
 #
 #   ./signing/make-signing-files.sh csr                 1. make a private key + CSR to upload to Apple
 #   ./signing/make-signing-files.sh p12 <file.cer>      2. combine Apple's .cer with your key into a .p12
@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-OUT="$HOME/osu-signing"
+OUT="$(cd "$(dirname "$0")/.." && pwd)/secrets"
 # On Git Bash, use C:/... paths: the -subj fix below turns off path translation.
 command -v cygpath >/dev/null 2>&1 && OUT="$(cygpath -m "$OUT")"
 KEY="$OUT/ios_distribution.key"

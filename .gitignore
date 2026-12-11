@@ -1,4 +1,6 @@
-# Signing material must never be committed (the helper script writes to ~/osu-signing anyway).
+# Signing material must never be committed. Everything lives in secrets/,
+# and the file types below are ignored anywhere else too, as a backstop.
+secrets/
 *.p12
 *.key
 *.csr

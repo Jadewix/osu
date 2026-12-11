@@ -38,7 +38,7 @@ On this PC, open **Git Bash** in this folder and run:
 ./signing/make-signing-files.sh csr
 ```
 
-This writes a private key and `ios_distribution.csr` to `~/osu-signing` (outside the repo).
+This writes a private key and `ios_distribution.csr` to `secrets/` (git-ignored, so it is never committed).
 
 Then **Certificates → +** → **Apple Distribution** → upload the `.csr` → download the `.cer`.
 
@@ -82,11 +82,11 @@ In GitHub Desktop: **File → Add local repository** → this folder → *Publis
 
 ### 2. Turn the files into secret values
 ```bash
-./signing/make-signing-files.sh b64 ~/osu-signing/ios_distribution.p12
+./signing/make-signing-files.sh b64 secrets/ios_distribution.p12
 ./signing/make-signing-files.sh b64 ~/Downloads/osu_TestFlight.mobileprovision
 ./signing/make-signing-files.sh b64 ~/Downloads/AuthKey_XXXXXXXXXX.p8
 ```
-Each one writes a `.b64.txt` file in `~/osu-signing`. Open it in Notepad and copy all of it.
+Each one writes a `.b64.txt` file in `secrets/`. Open it in Notepad and copy all of it.
 
 ### 3. Add secrets and a variable
 Repo → **Settings → Secrets and variables → Actions**
@@ -101,7 +101,7 @@ Repo → **Settings → Secrets and variables → Actions**
 | Secret | `ASC_KEY_P8_BASE64` | contents of the `.p8.b64.txt` |
 | **Variable** (Variables tab) | `IOS_BUNDLE_ID` | your bundle ID, e.g. `com.yourname.osulazer` |
 
-Once they're in GitHub, you can delete the `.b64.txt` files. Keep `~/osu-signing`
+Once they're in GitHub, you can delete the `.b64.txt` files. Keep `secrets/`
 backed up somewhere private: you need the key to make a new `.p12`.
 
 ---
