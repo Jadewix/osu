@@ -11,6 +11,8 @@
 set -euo pipefail
 
 OUT="$HOME/osu-signing"
+# On Git Bash, use C:/... paths: the -subj fix below turns off path translation.
+command -v cygpath >/dev/null 2>&1 && OUT="$(cygpath -m "$OUT")"
 KEY="$OUT/ios_distribution.key"
 CSR="$OUT/ios_distribution.csr"
 P12="$OUT/ios_distribution.p12"
