@@ -22,6 +22,10 @@ on:
         required: false
         # Last workload set whose iOS tooling (26.5.10318) targets Xcode 26.x.
         default: "10.0.401"
+      show_in_files_app:
+        description: "Show osu!'s folder (with its logs) in the iPhone Files app"
+        type: boolean
+        default: true
 
 concurrency:
   group: testflight
@@ -165,10 +169,22 @@ jobs:
 
       - name: Use your own bundle identifier
         working-directory: osu
+        env:
+          SHOW_IN_FILES: ${{ inputs.show_in_files_app }}
         run: |
+          plist=osu.iOS/Info.plist
           # sh.ppy.osulazer belongs to ppy's Apple account; yours must be different.
-          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" osu.iOS/Info.plist
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" osu.iOS/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" "$plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist"
+          # (osu!'s Info.plist already sets ITSAppUsesNonExemptEncryption=false.)
+
+          # osu! turns on UIFileSharingEnabled, but the Files app only lists an app's
+          # folder if LSSupportsOpeningDocumentsInPlace is also true. Turning it on
+          # makes osu!'s data, including logs/, visible under Files > On My iPhone.
+          if [ "$SHOW_IN_FILES" != "false" ]; then
+            /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$plist"
+          fi
+          echo "LSSupportsOpeningDocumentsInPlace = $(/usr/libexec/PlistBuddy -c "Print :LSSupportsOpeningDocumentsInPlace" "$plist")"
 
       - name: Install signing certificate and provisioning profile
         env:
@@ -231,6 +247,25 @@ jobs:
           [ -n "$ipa" ] || { echo "::error::No .ipa was produced"; exit 1; }
           ls -lh "$ipa"
           echo "IPA_PATH=$PWD/$ipa" >> "$GITHUB_ENV"
+
+          # Debug symbols: they turn the bare addresses in a crash report into
+          # method names. Each build has its own, so keep them with the run.
+          dsym=$(find osu.iOS/bin/Release -name '*.dSYM' -type d -print -quit)
+          if [ -n "$dsym" ]; then
+            du -sh "$dsym"
+            dwarfdump --uuid "$dsym" || true
+            echo "DSYM_PATH=$PWD/$dsym" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No .dSYM was produced; crash reports from this build can't be symbolicated."
+          fi
+
+      - name: Save debug symbols
+        if: env.DSYM_PATH != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: osu-iOS-dSYM-${{ env.BUILD_NUMBER }}
+          path: ${{ env.DSYM_PATH }}
+          retention-days: 90
 
       - name: Upload to TestFlight
         env:

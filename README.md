@@ -119,13 +119,28 @@ backed up somewhere private: you need the key to make a new `.p12`.
    > (or a `macos-27` image exists, in which case change `runs-on`), clear **both**
    > boxes to build the latest release.
 2. When it turns green, Apple takes about 5–30 minutes to process the build. You
-   get an email when it's done.
+   get an email when it's done. osu!'s own Info.plist already answers the
+   export-compliance question (`ITSAppUsesNonExemptEncryption = false`), so builds
+   shouldn't stop at "Missing Compliance". If one does, choose **Manage → None of
+   the algorithms mentioned above**.
+   The Release build alone can take over an hour on GitHub's Macs. That's normal.
 3. First time only: App Store Connect → your app → **TestFlight → Internal
    Testing → +** → create a group → add yourself.
 4. On your iPhone, install **TestFlight** from the App Store, sign in with the same
    Apple ID, and install osu!.
 
 TestFlight builds expire after **90 days**. Run the workflow again to get a fresh one.
+
+### If osu! crashes
+
+- **osu!'s logs:** with **Show osu!'s folder in the Files app** ticked (the default),
+  open the iPhone **Files** app → **On My iPhone → osu! → logs**. The newest
+  `runtime` log usually ends with the error.
+- **Crash reports:** after a crash, tap **Share** when TestFlight asks. The report then
+  appears in App Store Connect → your app → **TestFlight → Crashes**.
+- **Debug symbols:** each run saves `osu-iOS-dSYM-<build>` under **Artifacts** on
+  the run's page. It's needed to turn a crash report's addresses into method names,
+  and only matches crash reports from that same build.
 
 ---
 
