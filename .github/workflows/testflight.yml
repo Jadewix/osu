@@ -29,7 +29,7 @@ on:
       startup_probe:
         description: "Add the startup probe (writes startup-probe.txt explaining image-loading errors)"
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: testflight
@@ -195,6 +195,28 @@ jobs:
             /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$plist"
           fi
           echo "LSSupportsOpeningDocumentsInPlace = $(/usr/libexec/PlistBuddy -c "Print :LSSupportsOpeningDocumentsInPlace" "$plist")"
+
+      - name: Match osu!framework iOS package to osu.Game's
+        working-directory: osu
+        run: |
+          # osu! 2026.1005.0 references ppy.osu.Framework 2026.921.1 from osu.Game but
+          # ppy.osu.Framework.iOS 2026.921.0 from osu.iOS.props. 2026.921.1 changed
+          # AppleTextureLoaderStore.ImageFromCGImage to static, so the old iOS package
+          # throws MissingMethodException on every image decode: the font cache gets
+          # null and osu! crashes at launch. The two packages must be the same version.
+          set -euo pipefail
+          fw=$(sed -nE 's/.*Include="ppy\.osu\.Framework" Version="([^"]+)".*/\1/p' osu.Game/osu.Game.csproj | head -1)
+          ios=$(sed -nE 's/.*Include="ppy\.osu\.Framework\.iOS" Version="([^"]+)".*/\1/p' osu.iOS.props | head -1)
+          echo "osu.Game uses ppy.osu.Framework $fw; osu.iOS uses ppy.osu.Framework.iOS $ios"
+          if [ -z "$fw" ] || [ -z "$ios" ]; then
+            echo "::warning::Couldn't read both osu!framework versions; leaving them as they are."
+          elif [ "$fw" != "$ios" ]; then
+            FW="$fw" perl -pi -e 's/(Include="ppy\.osu\.Framework\.iOS" Version=")[^"]+/${1}$ENV{FW}/' osu.iOS.props
+            echo "::notice::Changed ppy.osu.Framework.iOS $ios -> $fw to match osu.Game."
+            grep -n 'ppy.osu.Framework.iOS' osu.iOS.props
+          else
+            echo "Already matching."
+          fi
 
       - name: Add startup probe
         if: inputs.startup_probe

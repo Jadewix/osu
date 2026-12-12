@@ -136,10 +136,17 @@ TestFlight builds expire after **90 days**. Run the workflow again to get a fres
 - **osu!'s logs:** with **Show osu!'s folder in the Files app** ticked (the default),
   open the iPhone **Files** app → **On My iPhone → osu! → logs**. The newest
   `runtime` log usually ends with the error.
-- **Startup probe:** with **Add the startup probe** ticked (the default), osu! writes
+- **Startup probe:** tick **Add the startup probe** (off by default) and osu! writes
   `startup-probe.txt` to that same folder before the game starts. It decodes one
   font image the ways osu! does and records any error, which osu!framework normally
-  hides. The code is in `patches/StartupProbe.cs`. Untick it once osu! works.
+  hides. The code is in `patches/StartupProbe.cs`. This is how the launch crash below
+  was found.
+- **Known fix, already applied:** osu! 2026.1005.0 crashed at launch because
+  `osu.iOS.props` uses `ppy.osu.Framework.iOS` 2026.921.0 while `osu.Game` uses
+  `ppy.osu.Framework` 2026.921.1. In 2026.921.1 an image-decoding method changed, so
+  every image failed to load (`MissingMethodException`, which shows up in the logs as
+  a NullReferenceException in `RawCachingGlyphStore`). The workflow now sets the iOS
+  package to the same version as osu.Game's.
 - **Crash reports:** after a crash, tap **Share** when TestFlight asks. The report then
   appears in App Store Connect → your app → **TestFlight → Crashes**.
 - **Debug symbols:** each run saves `osu-iOS-dSYM-<build>` under **Artifacts** on
